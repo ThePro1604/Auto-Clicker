@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "${mod_id}",
   "version": "${version}",
-  "name": "Auto Clicker",
+  "name": "ProAutoClicker",
   "description": "Automatically left and right clicks for you, how kind!",
   "authors": [
     "ErrorMikey",
