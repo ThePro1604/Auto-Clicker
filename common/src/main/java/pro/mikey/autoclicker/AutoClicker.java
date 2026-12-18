@@ -2,6 +2,7 @@ package pro.mikey.autoclicker;
 
 import com.google.common.base.Suppliers;
 import com.google.gson.Gson;
+import com.mojang.blaze3d.platform.InputConstants;
 import it.unimi.dsi.fastutil.Pair;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.DeltaTracker;
@@ -201,13 +202,13 @@ public class AutoClicker {
             if (key.getSpeed() > 0) {
                 key.getKey().setDown(key.tickSpam());
                 if (key.getKey().isDown()) {
-                    this.attemptMobAttack(mc, key);
+                    this.performClick(mc, key);
                 }
             } else {
                 // Handle the click if it's done normally
                 key.getKey().setDown(!key.getKey().isDown());
                 if (key.getKey().isDown()) {
-                    this.attemptMobAttack(mc, key);
+                    this.performClick(mc, key);
                 }
             }
 
@@ -227,7 +228,7 @@ public class AutoClicker {
 
             if (mc.player.getAttackStrengthScale(0) == 1.0F) {
                 key.getKey().setDown(true);
-                this.attemptMobAttack(mc, key);
+                this.performClick(mc, key);
             } else {
                 key.getKey().setDown(false);
             }
@@ -237,20 +238,31 @@ public class AutoClicker {
         }
     }
 
-    private void attemptMobAttack(Minecraft mc, Holding key) {
-        // Don't attack on a right click
+    private void performClick(Minecraft mc, Holding key) {
+        // Only the attack key needs a real click; use is repeated by vanilla while the key is held
         if (key.getKey() != leftHolding.getKey()) {
             return;
         }
 
-        HitResult rayTrace = mc.hitResult;
-        if (rayTrace instanceof EntityHitResult && mc.gameMode != null) {
-            if(!(config.getLeftClick().isRespectShield() && isShielding(mc.player))) {
-                mc.gameMode.attack(mc.player, ((EntityHitResult) rayTrace).getEntity());
-                if (mc.player != null) {
-                    mc.player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
-                }
+        if (isShielding(mc.player)) {
+            // Vanilla drops attack clicks while an item is in use, so attack directly if the user opted out of respecting shields
+            if (!config.getLeftClick().isRespectShield()) {
+                this.attackLookedAtEntity(mc);
             }
+            return;
+        }
+
+        // setDown() only marks the key as held, which never runs Minecraft#startAttack. Queue a real click so vanilla
+        // handles it next tick exactly like a mouse press: swing packet, entity attack or block hit. Servers rely on
+        // the swing packet to detect left clicks in the air (e.g. custom item abilities).
+        KeyMapping.click(InputConstants.getKey(key.getKey().saveString()));
+    }
+
+    private void attackLookedAtEntity(Minecraft mc) {
+        HitResult rayTrace = mc.hitResult;
+        if (rayTrace instanceof EntityHitResult && mc.gameMode != null && mc.player != null) {
+            mc.gameMode.attack(mc.player, ((EntityHitResult) rayTrace).getEntity());
+            mc.player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
         }
     }
 
