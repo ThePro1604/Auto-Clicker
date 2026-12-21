@@ -16,6 +16,9 @@
   "license": "MIT",
   "icon": "assets/autoclicker/icon.png",
   "environment": "client",
+  "mixins": [
+    "autoclicker.mixins.json"
+  ],
   "entrypoints": {
     "client": [
       "pro.mikey.autoclicker.fabric.client.AutoClickerFabricClient"

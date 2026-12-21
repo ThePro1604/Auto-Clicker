@@ -9,6 +9,8 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.language.I18n;
@@ -24,6 +26,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.sdl.SDLKeycode;
+import pro.mikey.autoclicker.mixin.MinecraftAccessor;
 
 import java.io.FileReader;
 import java.io.FileWriter;
@@ -181,6 +184,7 @@ public class AutoClicker {
 
             if (rightHolding.isActive()) {
                 this.handleActiveHolding(mc, rightHolding);
+                this.useItemBehindScreen(mc);
             }
 
             if (jumpHolding.isActive()) {
@@ -252,6 +256,14 @@ public class AutoClicker {
             return;
         }
 
+        if (mc.gui.screen() != null) {
+            // Never queue clicks while a screen is open: vanilla replays every queued click at once when it closes
+            if (this.canClickBehindScreen(mc)) {
+                this.attackBehindScreen(mc);
+            }
+            return;
+        }
+
         // setDown() only marks the key as held, which never runs Minecraft#startAttack. Queue a real click so vanilla
         // handles it next tick exactly like a mouse press: swing packet, entity attack or block hit. Servers rely on
         // the swing packet to detect left clicks in the air (e.g. custom item abilities).
@@ -264,6 +276,73 @@ public class AutoClicker {
             mc.gameMode.attack(mc.player, ((EntityHitResult) rayTrace).getEntity());
             mc.player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
         }
+    }
+
+    /**
+     * Clicking keeps working in chat (including AdvancedChat's) and the pause menu (opened when tabbing out with "Pause on Lost Focus"), but not
+     * in inventories or other menus, and never while a singleplayer game is actually paused.
+     */
+    private boolean canClickBehindScreen(Minecraft mc) {
+        Screen screen = mc.gui.screen();
+        return (isChatScreen(screen) || screen instanceof PauseScreen) && !mc.isPaused() && mc.gameMode != null;
+    }
+
+    /**
+     * Vanilla chat, or a chat mod's replacement for it. AdvancedChat swaps in its own AdvancedChatScreen, which is not a
+     * ChatScreen, so match it by name to avoid depending on the mod.
+     */
+    private static boolean isChatScreen(@Nullable Screen screen) {
+        for (Class<?> type = screen == null ? null : screen.getClass(); type != null && type != Screen.class; type = type.getSuperclass()) {
+            if (type == ChatScreen.class) {
+                return true;
+            }
+
+            String name = type.getName();
+            if (name.endsWith(".AdvancedChatScreen") && name.contains(".advancedchatcore.")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Vanilla skips Minecraft#handleKeybinds while a screen is open, so the held use key does nothing in chat or the
+     * pause menu. Mirror its use-key handling here: release an in-use item once the key goes up, otherwise use again.
+     */
+    private void useItemBehindScreen(Minecraft mc) {
+        if (mc.gui.screen() == null || !this.canClickBehindScreen(mc)) {
+            return;
+        }
+
+        boolean keyDown = rightHolding.getKey().isDown();
+        if (mc.player.isUsingItem()) {
+            // Items with a use duration (bows, food, shields, many custom items) stay "in use" until released
+            if (!keyDown) {
+                mc.gameMode.releaseUsingItem(mc.player);
+            }
+            return;
+        }
+
+        MinecraftAccessor accessor = (MinecraftAccessor) mc;
+        if (keyDown && accessor.autoclicker$getRightClickDelay() == 0) {
+            accessor.autoclicker$startUseItem();
+        }
+    }
+
+    /**
+     * Vanilla pins missTime to 10000 every tick a screen is open, which blocks Minecraft#startAttack. Lift it just for
+     * this click, then put it back so vanilla's own state is untouched.
+     */
+    private void attackBehindScreen(Minecraft mc) {
+        if (mc.player.isUsingItem()) {
+            return;
+        }
+
+        MinecraftAccessor accessor = (MinecraftAccessor) mc;
+        int missTime = accessor.autoclicker$getMissTime();
+        accessor.autoclicker$setMissTime(0);
+        accessor.autoclicker$startAttack();
+        accessor.autoclicker$setMissTime(missTime);
     }
 
     private boolean isShielding(LocalPlayer player) {

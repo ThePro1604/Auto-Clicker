@@ -13,6 +13,9 @@ Automatically left and right clicks for you, how kind!
 '''
 iconFile = "assets/autoclicker/icon.png"
 
+[[mixins]]
+config = "autoclicker.mixins.json"
+
 [[dependencies.${mod_id}]]
 modId = "neoforge"
 type = "required"
